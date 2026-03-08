@@ -1,0 +1,275 @@
+import pickle
+from collections import UserDict
+from datetime import datetime, date, timedelta
+
+
+class Field:
+    def __init__(self, value):
+        self.value = value
+
+    def __str__(self):
+        return str(self.value)
+
+
+class Name(Field):
+    pass
+
+
+class Phone(Field):
+    def __init__(self, value):
+        if len(value) != 10 or not value.isdigit():
+            raise ValueError("Phone must have 10 digits")
+        super().__init__(value)
+
+
+class Birthday(Field):
+    def __init__(self, value):
+        try:
+            value = datetime.strptime(value, "%d.%m.%Y").date()
+        except ValueError:
+            raise ValueError("Use format DD.MM.YYYY")
+        super().__init__(value)
+
+
+class Record:
+    def __init__(self, name):
+        self.name = Name(name)
+        self.phones = []
+        self.birthday = None
+
+    def add_phone(self, phone):
+        self.phones.append(Phone(phone))
+
+    def edit_phone(self, old_phone, new_phone):
+        for phone in self.phones:
+            if phone.value == old_phone:
+                phone.value = Phone(new_phone).value
+                return
+        raise ValueError("Old phone not found")
+
+    def find_phone(self, phone):
+        for item in self.phones:
+            if item.value == phone:
+                return item.value
+        return None
+
+    def add_birthday(self, birthday):
+        self.birthday = Birthday(birthday)
+
+    def __str__(self):
+        phones = ", ".join(phone.value for phone in self.phones)
+        if self.birthday:
+            birthday = self.birthday.value.strftime("%d.%m.%Y")
+        else:
+            birthday = "not set"
+        return f"{self.name.value}: {phones}, birthday: {birthday}"
+
+
+class AddressBook(UserDict):
+    def add_record(self, record):
+        self.data[record.name.value] = record
+
+    def find(self, name):
+        return self.data.get(name)
+
+    def get_upcoming_birthdays(self):
+        today = date.today()
+        result = []
+
+        for record in self.data.values():
+            if record.birthday is None:
+                continue
+
+            birthday = record.birthday.value.replace(year=today.year)
+
+            if birthday < today:
+                birthday = birthday.replace(year=today.year + 1)
+
+            days_left = (birthday - today).days
+
+            if 0 <= days_left <= 7:
+                if birthday.weekday() == 5:
+                    birthday = birthday + timedelta(days=2)
+                elif birthday.weekday() == 6:
+                    birthday = birthday + timedelta(days=1)
+
+                result.append({
+                    "name": record.name.value,
+                    "congratulation_date": birthday.strftime("%d.%m.%Y")
+                })
+
+        return result
+
+
+def save_data(book, filename="addressbook.pkl"):
+    with open(filename, "wb") as file:
+        pickle.dump(book, file)
+
+
+def load_data(filename="addressbook.pkl"):
+    try:
+        with open(filename, "rb") as file:
+            return pickle.load(file)
+    except FileNotFoundError:
+        return AddressBook()
+
+
+def input_error(func):
+    def wrapper(*args):
+        try:
+            return func(*args)
+        except ValueError as error:
+            return str(error)
+        except KeyError as error:
+            return str(error)
+        except IndexError:
+            return "Not enough arguments"
+    return wrapper
+
+
+@input_error
+def add_contact(args, book):
+    name = args[0]
+    phone = args[1]
+
+    record = book.find(name)
+
+    if record is None:
+        record = Record(name)
+        record.add_phone(phone)
+        book.add_record(record)
+        return "Contact added"
+    else:
+        record.add_phone(phone)
+        return "Phone added"
+
+
+@input_error
+def change_contact(args, book):
+    name = args[0]
+    old_phone = args[1]
+    new_phone = args[2]
+
+    record = book.find(name)
+
+    if record is None:
+        raise KeyError("Contact not found")
+
+    record.edit_phone(old_phone, new_phone)
+    return "Contact updated"
+
+
+@input_error
+def show_phone(args, book):
+    name = args[0]
+    record = book.find(name)
+
+    if record is None:
+        raise KeyError("Contact not found")
+
+    return ", ".join(phone.value for phone in record.phones)
+
+
+@input_error
+def show_all(book):
+    if len(book.data) == 0:
+        return "Address book is empty"
+    return "\n".join(str(record) for record in book.data.values())
+
+
+@input_error
+def add_birthday(args, book):
+    name = args[0]
+    birthday = args[1]
+
+    record = book.find(name)
+
+    if record is None:
+        raise KeyError("Contact not found")
+
+    record.add_birthday(birthday)
+    return "Birthday added"
+
+
+@input_error
+def show_birthday(args, book):
+    name = args[0]
+    record = book.find(name)
+
+    if record is None:
+        raise KeyError("Contact not found")
+
+    if record.birthday is None:
+        return "Birthday not set"
+
+    return record.birthday.value.strftime("%d.%m.%Y")
+
+
+@input_error
+def birthdays(book):
+    result = book.get_upcoming_birthdays()
+
+    if len(result) == 0:
+        return "No birthdays in the next 7 days"
+
+    lines = []
+    for item in result:
+        lines.append(f"{item['name']}: {item['congratulation_date']}")
+    return "\n".join(lines)
+
+
+def parse_input(text):
+    parts = text.strip().split()
+    if len(parts) == 0:
+        return "", []
+    command = parts[0].lower()
+    args = parts[1:]
+    return command, args
+
+
+def main():
+    book = load_data()
+    print("Welcome to the assistant bot!")
+
+    while True:
+        user_input = input("Enter a command: ")
+        command, args = parse_input(user_input)
+
+        if command == "hello":
+            print("How can I help you?")
+
+        elif command == "add":
+            print(add_contact(args, book))
+
+        elif command == "change":
+            print(change_contact(args, book))
+
+        elif command == "phone":
+            print(show_phone(args, book))
+
+        elif command == "all":
+            print(show_all(book))
+
+        elif command == "add-birthday":
+            print(add_birthday(args, book))
+
+        elif command == "show-birthday":
+            print(show_birthday(args, book))
+
+        elif command == "birthdays":
+            print(birthdays(book))
+
+        elif command in ["close", "exit"]:
+            save_data(book)
+            print("Good bye!")
+            break
+
+        elif command == "":
+            continue
+
+        else:
+            print("Invalid command")
+
+
+if __name__ == "__main__":
+    main()
